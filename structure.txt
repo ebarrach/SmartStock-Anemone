@@ -1,5 +1,4 @@
-Arborescence des sources (caches, IDE et .git exclus).
-Le JAR et le carnet sont locaux, non versionnés.
+Arborescence du dépôt (caches, IDE et .git exclus).
 
 SmartStock-Anemone/
     .gitattributes
@@ -13,6 +12,7 @@ SmartStock-Anemone/
     code/
         Anémone/
             README.md
+            root-assembly-0.1.0-SNAPSHOT.jar
         anemone-visualizer/
             .gitignore
             JLAMP24_NOTICE.md
@@ -122,6 +122,5 @@ SmartStock-Anemone/
     qodana.yaml
     structure.txt
 
-Dépendances et notes locales (non versionnées) :
-    code/Anémone/root-assembly-0.1.0-SNAPSHOT.jar [à fournir après clone]
-    carnet-de-bord/ [facultatif, contenu privé conservé]
+Notes locales (non versionnées) :
+    carnet-de-bord/ [facultatif]
