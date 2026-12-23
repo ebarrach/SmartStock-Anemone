@@ -9,6 +9,7 @@ SmartStock-Anemone/
     CONTRIBUTING.md
     LICENSE
     README.md
+    SmartStock_RapportAnemone.tex
     code/
         Anémone/
             README.md

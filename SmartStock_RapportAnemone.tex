@@ -1,0 +1,564 @@
+% !TeX program = xelatex
+% À placer à la racine du projet Overleaf. Compileur : XeLaTeX.
+% Reprend le chemin Guide/LogoUNamur.jpg du rapport Scala.
+\documentclass[12pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage[french]{babel}
+\usepackage[a4paper,top=20mm,bottom=15mm,inner=15mm,outer=10mm]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{array,booktabs,tabularx,longtable}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,babel,positioning}
+\usepackage{needspace}
+\usepackage{listings}
+\usepackage[obeyspaces,spaces]{xurl}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parskip}{0.2em}
+\emergencystretch=2em
+\setcounter{secnumdepth}{1}
+\urlstyle{tt}
+\definecolor{SSCode}{HTML}{F3F6F5}
+\definecolor{SSInk}{HTML}{18362E}
+\definecolor{SSLine}{HTML}{749287}
+\definecolor{SSSoft}{HTML}{EFF5F1}
+\lstdefinestyle{scalaexcerpt}{
+ basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces=true,
+ showstringspaces=false,breaklines=true,backgroundcolor=\color{SSCode},
+ xleftmargin=2mm,xrightmargin=2mm,framexleftmargin=2mm,framexrightmargin=2mm,
+ aboveskip=4pt,belowskip=5pt
+}
+\lstset{style=scalaexcerpt}
+\renewcommand{\arraystretch}{1.17}
+\newcommand{\souspartie}[1]{\par\Needspace{4\baselineskip}\addvspace{0.62em}\noindent\textbf{#1}\par\nopagebreak}
+\DeclareUrlCommand\code{\urlstyle{tt}}
+\newcommand{\src}[1]{\par{\small\itshape Code source\enspace #1\par}}
+\newcommand{\captexte}[1]{\par\vspace{.35em}{\small\itshape #1\par}}
+\newcommand{\visref}[3]{\href{https://github.com/ebarrach/SmartStock-Anemone/blob/2281aa53e3928f5a089981ca16f77c6d0d330c1d/code/anemone-visualizer/#1\#L#2}{#3}}
+\newcommand{\akkaref}[3]{\href{https://github.com/ebarrach/SmartStock/blob/9c542d78df584bc6306a684c2711d1df090a1405/code/smartstock-agent/src/main/scala/smartstock/#1\#L#2}{#3}}
+\newcommand{\javafile}[3]{\visref{bridge/src/main/java/smartstock/#1}{#2}{#3}}
+\newcommand{\webfile}[3]{\visref{src/main/scala/smartstock/#1}{#2}{#3}}
+\newcommand{\sbref}[2]{\code{#1}, l.~#2}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\tikzset{
+ ssnode/.style={draw=SSLine,fill=SSSoft,rounded corners=2pt,align=center,minimum height=10mm,font=\small,inner sep=4pt},
+ ssstate/.style={ssnode,dashed},
+ sslabel/.style={font=\footnotesize,text=SSInk,fill=white,inner sep=1.5pt,align=center},
+ ssarrow/.style={-{Stealth[length=2.3mm]},color=SSInk,line width=.65pt},
+ ssread/.style={ssarrow,dashed}
+}
+\hypersetup{pdftitle={SmartStock - Rapport Anemone},pdfauthor={Équipe SmartStock},pdflang={fr-BE},pageanchor=false}
+\begin{document}
+\title{SmartStock --- Rapport Anemone}
+\author{Samuel AMANI KINYONGOLO, Esteban BARRACHO\\
+Ayoub EL MANSOURI, Jonathan KONDOLI NKEBI\\
+[0.2em]
+Faculté d’informatique, Université de Namur}
+\date{Année académique 2026–2027}
+\maketitle
+\thispagestyle{empty}
+\vspace*{11.85em}
+\begin{center}
+\IfFileExists{Guide/LogoUNamur.jpg}{\includegraphics[width=0.3\textwidth]{Guide/LogoUNamur.jpg}}{\rule{0pt}{0.3\textwidth}}
+\end{center}
+\clearpage
+\setcounter{page}{1}
+\hypersetup{pageanchor=true}
+
+\section{Introduction et contexte}
+
+Quand on retire une boîte de compresses de l’armoire SmartStock, deux observations arrivent séparément. Le scan DataMatrix sert à identifier le produit, et la pesée aide à déterminer la quantité retirée. Si seule la pesée est arrivée, le modèle attend le scan. Le rapport suit ce retrait pas à pas pour voir quand la confirmation apparaît et quand le stock change.
+
+On suit aussi une mesure de température jusqu’à la consigne de ventilation qu’elle déclenche. À~27~°C, ce second scénario permet un essai simple. On change une équation dans l’éditeur, on garde le même agent, puis on compare les deux résultats dans le Blackboard.
+
+Les deux scénarios sont écrits en Bach puis exécutés localement avec Anemone. L’éditeur soumet au moteur le texte des définitions et celui de l’agent. Après validation, on peut avancer d’un pas et regarder l’état partagé ainsi que la partie de l’agent qui reste à exécuter. Pour le retrait, on compare aussi ce modèle au traitement par acteurs dans SmartStock, où les observations sont rapprochées avant de transmettre une commande à l’inventaire.
+
+Les vérifications portent sur des agents et des états initiaux précis. La ventilation est une consigne calculée dans le modèle. Pour le retrait, les termes du Blackboard représentent la pesée et le scan sans leur associer de délai.
+
+\section{Modèles de coordination}
+Un modèle de coordination décrit les conditions auxquelles plusieurs activités peuvent avancer ensemble. Dans SmartStock, le calcul du nombre d’unités à partir d’un écart de masse est une opération métier. La décision d’attendre le scan, de rapprocher deux observations et de transmettre un mouvement à l’inventaire relève de la coordination. Les deux approches rendent cette décision visible à des endroits différents \cite[chap.~1, diapos~19–23, PDF p.~19–23]{v2}.
+\clearpage
+
+\souspartie{Messages adressés et espace partagé}
+L’appelant Akka connaît une \code{ActorRef} et le type de message qu’elle accepte. Le destinataire traite les messages de sa boîte aux lettres et peut répondre à une référence fournie dans la commande. Son état interne appartient à son comportement. Dans Bach, dialecte de Linda, un agent dépose une information dans un espace partagé. Les autres agents se coordonnent en testant ou en consommant cette information, sans référence au producteur. Une information peut rester disponible entre deux pas et être lue plusieurs fois. Deux consommateurs se disputent cependant une occurrence lorsqu’ils utilisent \code{get} \cite[chap.~2, diapos~27–31, PDF p.~34–38]{v2}.
+
+\souspartie{Configurations et transitions}
+Une configuration s’écrit $\langle A,\sigma\rangle$. Elle contient l’agent restant $A$ et le multiensemble $\sigma$ des informations. $E$ désigne l’agent terminé. Nous écrivons $\uplus$ pour l’ajout d’une occurrence et $\ominus$ pour son retrait. Les quatre transitions de base sont les suivantes \cite[chap.~2, diapo~27, PDF p.~34 et chap.~4, diapos~116–117, PDF p.~131–132]{v2}.
+\[
+\begin{array}{lll}
+\langle\mathrm{tell}(t),\sigma\rangle &\longrightarrow\langle E,\sigma\uplus\{t\}\rangle &\text{toujours disponible}\\
+\langle\mathrm{ask}(t),\sigma\rangle &\longrightarrow\langle E,\sigma\rangle &\text{si }t\in\sigma\\
+\langle\mathrm{get}(t),\sigma\rangle &\longrightarrow\langle E,\sigma\ominus\{t\}\rangle &\text{si }t\in\sigma\\
+\langle\mathrm{nask}(t),\sigma\rangle &\longrightarrow\langle E,\sigma\rangle &\text{si }t\notin\sigma.
+\end{array}
+\]
+Dans le retrait, \code{tell} publie une observation et \code{get} la consomme. Le bridge utilise aussi \code{ask} pour afficher si le terme est encore présent. Un agent soumis dans le Blackboard peut utiliser \code{nask} pour avancer en l’absence d’un terme. Cela teste l’état du store au moment du pas. Par exemple, \code{nask(datamatrix_detecte(compresse))} peut réussir avant le scan comme après sa consommation. Cette primitive ne date donc pas l’absence.
+
+Dans \code{A;B}, le second agent attend la fin du premier. Avec \code{A || B}, un pas de l’un ou de l’autre donne un entrelacement. Avec \code{A + B}, le premier pas retenu engage une alternative. Dans Anemone, \code{sum q in Stock} développe un choix sur les éléments de l’ensemble. Le \code{get} portant la quantité présente détermine alors les branches praticables. Une configuration sans transition avec un agent restant est bloquée, tandis que l’agent $E$ a terminé. Le modèle d’observation de BachT note ces issues $\delta^-$ et $\delta^+$ \cite[chap.~2, diapo~28, PDF p.~35 et chap.~4, diapos~118–121, PDF p.~133–136]{v2}. Dans l’application, une entrée ultérieure peut débloquer un agent arrêté sur \code{get}. Ce contexte ouvert doit être précisé quand on parle d’interblocage.
+
+\souspartie{Des exercices aux modèles SmartStock}
+La solution finale de Ping Pong fait dépendre la reprise de chaque procédure de la consommation de son jeton. La version du rond-point où les segments sont des ressources utilise \code{get(token(next(s)))} avant de poursuivre le déplacement. Nous retrouvons cette lecture dans le retrait. Une pesée affichée dans le journal demeure une observation passée, même après la consommation de son terme. L’interpréteur BachT montre le passage du texte à l’AST puis au store multiensemble. AnimBach ajoute notamment les termes structurés, les équations, des procédures paramétrées telles que \code{Voiture(s:Segments)} et les choix généralisés. Les modèles livrés utilisent des choix finis. Les appels de procédure ordinaires restent disponibles dans l’atelier \cite{exercices,bacht} \cite[chap.~2, diapos~41–42, PDF p.~48–49]{v2}.
+\clearpage
+
+\section{Architecture de SmartStock-Anemone}
+L’application a deux lieux d’exécution. Le navigateur affiche l’environnement de travail et transmet les actions. La JVM locale charge JLAMP24 et conserve les états des modèles. Les deux démonstrations natives, l’éditeur de scénarios et les espaces du Blackboard empruntent des chemins distincts dans le même bridge.
+
+\begin{center}
+\begin{tikzpicture}
+ \node[ssnode] (front) at (0,0) {Frontend\\Scala.js / Laminar};
+ \node[ssnode] (client) at (4.4,0) {\code{WorkbenchClient}\\requêtes / état};
+ \node[ssnode] (srv) at (8.75,0) {\code{LocalServer}\\bridge JVM};
+ \node[ssnode] (fac) at (13.3,-1.85) {\code{WorkbenchFacade}\\Blackboard et outils};
+ \node[ssnode] (edt) at (4.25,-1.85) {\code{ScenarioWorkspace}\\éditeur simple};
+ \node[ssnode] (demo) at (8.75,-1.85) {Sessions natives\\stock et température};
+ \node[ssnode] (jar) at (8.75,-3.65) {Anemone JLAMP24\\parseur, store et exécution};
+ \draw[ssarrow] (front)--(client);
+ \draw[ssarrow] (client)--node[sslabel,above=5mm]{HTTP / SSE}(srv);
+ \draw[ssarrow] (srv.south)--(demo.north);
+ \draw[ssarrow] (srv.south) -- ++(0,-.35) -| (edt.north);
+ \draw[ssarrow] (srv.south) -- ++(0,-.35) -| (fac.north);
+ \draw[ssarrow] (edt.south) |- (jar.west);
+ \draw[ssarrow] (demo.south) -- (jar.north);
+ \draw[ssarrow] (fac.south) |- (jar.east);
+\end{tikzpicture}
+\captexte{Les chemins du bridge utilisent le même JAR. Chaque contexte possède son propre Blackboard.}
+\end{center}
+
+\souspartie{Interface et circulation de l’état}
+Les fichiers \code{build.sbt} et \code{project/plugins.sbt} fixent Scala~2.13.18, Laminar~17.2.1 et le plugin Scala.js~1.22.0. Scala.js compile les interactions de l’interface en JavaScript. Dans \code{WorkbenchView}, les brouillons et l’instantané courant sont des \code{Var}. Des signaux alimentent le contenu des vues et l’état des boutons. Une action crée une requête via \code{WorkbenchClient}, qui convertit les réponses JSON en objets Scala typés. \code{Main.scala} gère aussi la navigation, la sélection de la source et les vues des démonstrations. Une modification du store peut se refléter dans plusieurs éléments de l’écran. C’est le rôle de la réactivité Web. Le choix du prochain pas d’un agent reste du ressort du moteur.
+
+Les commandes du Blackboard passent par \code{POST /api/workbench/<operation>}. Le client envoie le jeton lu dans l’état du serveur et transmet l’UUID du contexte après sa création. Le flux \code{GET /api/workbench/events} fournit des instantanés SSE. Le client contrôle leur séquence et écarte les réponses d’un contexte remplacé. En cas de perte du flux il peut relire l’état par HTTP. Le bridge adapte les exceptions du parseur en erreurs avec un champ et une opération pour que la vue puisse les afficher près de l’entrée concernée.
+
+\src{\visref{build.sbt}{1-L11}{Versions} \enspace\textbar\enspace
+\webfile{Main.scala}{33-L78}{État des démos} \enspace\textbar\enspace
+\webfile{WorkbenchView.scala}{8-L55}{Variables et événements} \enspace\textbar\enspace
+\webfile{WorkbenchClient.scala}{25-L85}{Client HTTP/SSE} \enspace\textbar\enspace
+\javafile{http/LocalServer.java}{30-L83}{Routes et erreurs}.}
+\clearpage
+
+\souspartie{Sessions et frontières du bridge}
+\code{Main.java} ouvre un \code{LocalServer} sur l’adresse locale et crée les sessions \code{AnemoneSession} et \code{TemperatureEngineSession}. Elles implémentent \code{EngineSession}, qui fournit l’état, l’exécution des commandes et le diagnostic. Chacune a son exécuteur et son flux. Leurs commandes de modification passent par le fil propriétaire de la session. Ces démos affichent le résultat d’entrées injectées par l’utilisateur, en dehors de la chaîne IoT de SmartStock.
+
+Le Blackboard de travail est créé par \code{WorkbenchFacade}. Un espace UUID possède son parseur, ses définitions, ses AST, ses scènes et son flux. Les opérations sont exécutées sous un verrou propre à cet espace. Ainsi, le Model Checker peut utiliser et restaurer le store sans interférence d’un autre outil du même espace. L’éditeur \code{ScenarioWorkspace} crée quant à lui un contexte d’essai neuf lorsque les deux analyses syntaxiques aboutissent. Les deux gestionnaires admettent chacun 16 espaces. Le bridge plafonne le corps des requêtes à 64 Kio et impose une limite de 32768 caractères aux sources. Il fournit des modèles préremplis qui déposent leurs propres données initiales. Les états du stock et de la température restent séparés de chacun de ces contextes.
+
+\code{EventHub} garde les 128 derniers instantanés. Si une reconnexion présente un numéro absent de l’historique, le flux fournit l’instantané courant. Une file cliente saturée est remplacée par l’état le plus récent. La séquence aide à voir un saut d’observation. Ce journal d’affichage peut donc perdre des états intermédiaires. Il ne constitue pas un historique persistant.
+
+\src{\javafile{Main.java}{15-L33}{Démarrage JVM} \enspace\textbar\enspace
+\javafile{anemone/EngineSession.java}{1-L12}{Contrat des sessions} \enspace\textbar\enspace
+\javafile{anemone/WorkbenchFacade.java}{29-L83}{Contexte et verrou} \enspace\textbar\enspace
+\javafile{anemone/ScenarioWorkspace.java}{43-L105}{Éditeur} \enspace\textbar\enspace
+\javafile{state/EventHub.java}{13-L31}{Instantanés} \enspace\textbar\enspace
+\javafile{http/LocalServer.java}{144-L163}{Trames SSE}.}
+
+\souspartie{Ce qui est exécuté par JLAMP24}
+\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.20\linewidth}YY@{}}
+\toprule \textbf{Opération} & \textbf{Appel natif} & \textbf{Adaptation SmartStock-Anemone} \\ \midrule
+Lire une source & \code{AnimBachSimulParser.parse_prgm}, \code{parse_agent}, \code{parse_stinfo} et \code{parse_formula} renvoient les structures natives. & Soumet le texte, conserve le dernier résultat valide et rend les erreurs lisibles. \\
+Charger les définitions & \code{addDecls}, \code{addEqns}, \code{addSceneDecls}, \code{addProcDecls}, \code{addRuleDecls} et les \code{PrettyPrinter*}. & Distribue les catégories renvoyées par le parseur et présente les définitions. \\
+Exécuter un agent & \code{ABSimulExec.run_one} exécute un pas. \code{ag_first_steps} et \code{run_selected} servent au mode interactif. Les primitives de base réécrivent leurs arguments puis appellent le Blackboard natif. & Pilote l’exécution et affiche l’AST restant, le statut et les multiplicités. \\
+Vérifier et appliquer des règles & \code{ABSimulCheckLTS.check_lts}, \code{exec_primitive}, \code{ABRuleSimulExec.list_executable_rules} et \code{exec_rule_selected}. & Préserve le store pendant le contrôle, expose le résultat et orchestre le rejeu ou l’application d’une règle. \\
+\bottomrule
+\end{tabularx}\par
+
+Le moteur relève du CoordiNam Lab. Notre contribution porte sur les modèles SmartStock, le bridge et les vues. Le diagnostic confronte le \code{CodeSource} des classes avec la configuration du JAR et relève, via \code{ExecutionEvidence}, l’AST avant et après les appels des démos. Le JAR est une dépendance locale. Les droits de redistribution de ce binaire restent à établir d’après la notice jointe au projet \cite{native,vis}.
+
+\src{\sbref{ab_parser/ab_parser.scala}{485–529} \enspace\textbar\enspace
+\sbref{ab_simulators/ab_simulator.scala}{281–396, 455–473} \enspace\textbar\enspace
+\javafile{state/EngineDiagnostics.java}{18-L51}{Diagnostic} \enspace\textbar\enspace
+\javafile{state/ExecutionEvidence.java}{17-L47}{Instrumentation}.}
+\clearpage
+
+\section{Modélisation avec Bach et Anemone}
+\souspartie{Du scan DataMatrix au retrait}
+Le modèle fixe le produit à \code{compresse}, le stock initial à 40 et le retrait à une unité. Dans la démo native, le bridge tient le rôle des producteurs en déposant \code{poids_change(compresse)} et \code{datamatrix_detecte(compresse)}. Ces deux rôles peuvent alimenter le store dans les deux ordres. Un seul agent Bach effectue le retrait. Les producteurs de la démo sont des commandes d’entrée et ne constituent pas deux processus Bach en parallèle.
+
+\src{\visref{anemone-scenarios/connected/withdrawal.anemone}{1}{\code{anemone-scenarios/connected/withdrawal.anemone}, l.~1, remise en lignes} \enspace\textbar\enspace
+\visref{anemone-scenarios/connected/definitions.anemone}{1-L42}{\code{definitions.anemone}, l.~1–42}.}
+\begin{lstlisting}
+get(poids_change(compresse));
+get(datamatrix_detecte(compresse));
+tell(retrait_confirme(compresse));
+sum q in Stock: get(stock(compresse,q));tell(stock(compresse,pred(q)))
+\end{lstlisting}
+
+À la première transition, \code{get} retire une occurrence de la pesée. Si seul le scan est présent, il reste dans le store pendant que l’agent attend la pesée. Si seule la pesée est présente, elle est consommée, puis la suite attend sur \code{get(datamatrix_detecte(compresse))}. Après dépôt du scan, la simulation peut reprendre le même AST. Redémarrer avec le texte initial exigerait une nouvelle pesée. Après les deux consommations, le marqueur \code{retrait_confirme(compresse)} apparaît. À ce moment, le stock peut encore valoir 40.
+
+L’ensemble \code{Stock} couvre les entiers de 0 à 40. Le choix général est développé sur cet ensemble. Avec une seule occurrence de \code{stock(compresse,40)}, seule la branche $q=40$ peut prendre le jeton de stock. Son retrait rend le stock temporairement absent. Ensuite, l’équation \code{pred(40)=39} réécrit le terme du \code{tell}. L’état final contient \code{stock(compresse,39)} et le marqueur, chacun de multiplicité 1. La session affiche l’absence transitoire comme telle. Après un second cycle alimenté par les deux observations, le marqueur peut atteindre la multiplicité 2. Il sert de témoin de l’exécution, sans identifier une opération.
+
+\noindent\begin{tabularx}{\linewidth}{@{}p{.29\linewidth}YY@{}}
+\toprule \textbf{Situation} & \textbf{État du store ou du résidu} & \textbf{Question à vérifier} \\ \midrule
+Scan manquant & La pesée consommée a disparu. Le prochain \code{get} attend le scan. & Une confirmation est-elle accessible sans nouvelle entrée ? \\
+Retrait ordinaire & La confirmation précède le remplacement du terme de stock. & Peut-on atteindre 39 avec une confirmation ? Peut-on voir une confirmation à 40 ? \\
+Stock nul & \code{0} appartient à \code{Stock}. Aucune équation ne définit \code{pred(0)}. & Le retrait est-il refusé ou un terme symbolique est-il publié ? \\
+Observations répétées & Les termes portent le produit et peuvent avoir plusieurs occurrences. & Une paire peut-elle associer des observations d’opérations distinctes ? \\
+\bottomrule
+\end{tabularx}\par
+
+Le modèle laisse de côté le GTIN, l’identifiant d’opération, le lot et le numéro de série. Il ne traite pas la masse en grammes ni la fenêtre de corrélation. C’est précisément ce qui rend visible l’effet des conditions de présence. C’est aussi la raison pour laquelle deux observations portant le même terme sont indiscernables. Les scripts \code{smartstock-*-original.txt} décrivent le prototype NFC. Les versions \code{*-datamatrix.txt} documentent l’agent actif. L’éditeur autonome ajoute des \code{tell} initiaux à cet agent pour rejouer le scénario sans commandes de capteurs.
+
+\src{\javafile{anemone/AnemoneSession.java}{77-L130}{Initialisation, entrées et reprise} \enspace\textbar\enspace
+\javafile{anemone/AnemoneSession.java}{136-L170}{Lecture du stock et des occurrences} \enspace\textbar\enspace
+\javafile{anemone/ScenarioWorkspace.java}{43-L49}{Gabarit autonome}.}
+\clearpage
+
+\souspartie{De la température à la puissance}
+Le cas thermique calcule une consigne à partir d’une mesure simulée. La mesure saisie est contrôlée par le bridge, puis encodée en dixièmes dans un terme tel que \code{temperature(t270)}. Le bridge retire les anciens termes avant de publier la nouvelle entrée. Il peut refuser une nouvelle mesure pendant une exécution active ou mise en pause. L’agent choisit la température présente, consomme l’entrée, la republie sous le nom \code{temperature_current} et dépose la puissance calculée par réécriture.
+
+\src{\visref{anemone-scenarios/temperature/regulation.anemone}{1}{\code{anemone-scenarios/temperature/regulation.anemone}, l.~1, remise en lignes}.}
+\begin{lstlisting}
+sum q in Temperatures: get(temperature(q));
+tell(temperature_current(q));tell(ventilation(fan(q)))
+\end{lstlisting}
+
+Les \code{definitions.anemone} engendrent un ensemble de 201 valeurs, de \code{t150} à \code{t350}. Plus précisément, \code{generate-temperature-scenario.mjs} produit cet ensemble, les équations \code{fan} et les métadonnées à partir de \code{config/temperature-policy.json}. La session vérifie les empreintes des définitions et de la politique au démarrage. \code{metadata.properties} fixe notamment l’entrée initiale à \code{t230}. Les fichiers \code{smartstock-procedure-temperature.txt} et \code{smartstock-schema-temperature.txt} documentent le cas et sa lecture dans le Blackboard.
+
+\begin{center}
+{\small
+\begin{tabular}{@{}ll@{}}\toprule
+\textbf{Température $T$ en °C} & \textbf{Puissance en \%} \\ \midrule
+$15\le T<22$ & 0 \\
+$22\le T<24$ & 25 \\
+$24\le T<26$ & 50 \\
+$26\le T<28$ & 75 \\
+$28\le T\le 35$ & 100 \\ \bottomrule
+\end{tabular}}
+\captexte{Seuils de démonstration de la politique thermique du visualiseur.}
+\end{center}
+
+Avec \code{t270} comme seul terme initial, l’exécuteur autonome développe le choix, puis le \code{get} consomme la mesure. Le store est vide à cet instant. Les deux \code{tell} ajoutent successivement \code{temperature_current(t270)} et \code{ventilation(75)}, après réduction par \code{fan(t270)=75}. Le bridge lit la puissance dans le store et les deux ventilateurs à l’écran l’illustrent. Sans entrée correspondant à une branche, aucune puissance ne peut être émise par cette exécution. Si l’on place plusieurs mesures distinctes dans un espace de travail, plusieurs branches peuvent avancer. La session de démonstration impose une entrée par cycle afin d’éviter ce cas.
+
+La propriété testée porte sur l’accessibilité d’une puissance pour une mesure fixée. Une vérification plus large devrait établir, pour chaque entrée admise, que l’agent termine avec exactement une mesure traitée et une puissance appartenant aux cinq valeurs. Le modèle n’inclut ni mémoire de la puissance précédente, ni dynamique thermique, ni commande de matériel. Les seuils ont une fonction pédagogique.
+
+\src{\visref{config/temperature-policy.json}{1-L15}{Politique} \enspace\textbar\enspace
+\visref{anemone-scenarios/temperature/metadata.properties}{1-L5}{Métadonnées} \enspace\textbar\enspace
+\visref{anemone-scenarios/temperature/definitions.anemone}{113-L132}{Équations du palier 75\,\%} \enspace\textbar\enspace
+\javafile{anemone/TemperatureEngineSession.java}{36-L108}{Chargement et traitement de l’entrée} \enspace\textbar\enspace
+\javafile{anemone/TemperatureEngineSession.java}{114-L165}{Exécution et lecture du store}.}
+\clearpage
+
+\section{Animation et visualisation}
+Le Blackboard interactif donne accès au store courant de l’atelier. L’utilisateur peut ajouter ou retirer des occurrences, vider le store ou filtrer l’affichage. Une sélection comme \code{t(?X,3), u(9)} utilise le parseur de filtres et \code{selectedStoreContents}. Elle n’altère pas les termes. Un \textit{Get} manuel demandé pour cinq occurrences peut en retirer trois si le store n’en contient que trois. Il s’agit d’opérations successives, avec avertissement, sans garantie de retrait intégral. Ce filtrage est celui de la vue. Les simples \code{get} des scénarios consomment des termes instanciés. Les $\psi$-termes, les relations entre Blackboards et les primitives temporisées du chapitre~3 sont des extensions étudiées en cours. Les modèles livrés n’en dépendent pas \cite[chap.~3, diapos~71–92, PDF p.~86–107]{v2}.
+
+\begingroup\small
+\noindent\begin{tabularx}{\linewidth}{@{}p{.18\linewidth}YY@{}}
+\toprule \textbf{Outil} & \textbf{Manipulation et appel natif} & \textbf{Ce que l’on observe} \\ \midrule
+Agent interactif & \textit{Submit} analyse l’agent. \textit{Refresh} recalcule les pas marqués par \code{ag_first_steps}. Le bouton d’un pas appelle \code{run_selected} sur le chemin fourni par le moteur. & L’absence d’action signale que le résidu ne peut pas avancer avec le store courant. Après un dépôt, la liste des actions peut changer. \\
+Agent autonome & \textit{Next} appelle \code{run_one}. \textit{Run} répète les appels jusqu’à terminaison, blocage ou limite. \textit{Abbrev} adapte l’affichage de l’AST. & Le store change au fil des pas retenus par le moteur. L’exécution donne un entrelacement particulier. \\
+Définitions & \textit{Submit} charge les déclarations analysées par \code{parse_prgm}. La vue accepte notamment ensembles, équations, scènes, procédures et règles. & Une déclaration valide reste disponible dans l’espace, par exemple pour simplifier \code{pred(40)}. \code{map} est ici un mot-clé sans chargement. \\
+Model Checker & L’agent et la formule sont soumis séparément. \textit{Model Check} lance \code{check_lts}. \textit{Simulate trace} rejoue les primitives d’un témoin dans le store courant. & Un témoin identifie les primitives qui conduisent à l’état ciblé. Le contrôle lui-même restaure le store. \\
+Rule Checker & \textit{Refresh} énumère les instances activées et applicables. \textit{Apply Selected Rule} revérifie l’applicabilité. \textit{Run Rules} répète la sélection et l’application. & On voit la différence entre déclarer une règle, l’activer avec \code{tellr} et satisfaire ses préconditions. \\
+\bottomrule
+\end{tabularx}\par\endgroup
+
+\souspartie{Ce que désigne le mode « moteur réel »}
+Le mode \textit{Anemone — moteur réel} consulte les sessions JVM. Les boutons injectent des observations et les résultats affichés viennent du vrai moteur. La source \textit{Demo — données simulées} se comporte de façon autonome dans le navigateur à partir de scripts pédagogiques. Elle ne sert pas de repli quand le bridge est indisponible. L’éditeur, accessible par « Création de scénarios », exécute des essais indépendants avec le JAR après validation des sources. Une navigation dans le Blackboard conserve son contexte. Un nouvel espace redémarre avec son propre store. Les déclarations \code{scene} sont chargées, mais les primitives qui ouvrent des fenêtres Swing ou Processing sont refusées dans l’atelier Web. Les animations visibles dans les démos sont rendues par le navigateur.
+
+\src{\webfile{WorkbenchView.scala}{18-L123}{Vues et commandes} \enspace\textbar\enspace
+\javafile{anemone/WorkbenchFacade.java}{105-L199}{Opérations de l’atelier} \enspace\textbar\enspace
+\webfile{Main.scala}{120-L270}{Démos, flux et navigation}.}
+\clearpage
+
+\souspartie{Observer l’attente et la reprise d’un retrait}
+Lors de l’essai sur la JVM locale, nous avons injecté uniquement la pesée, puis avancé jusqu’au premier échec de pas. Le stock est resté à 40. Le terme de pesée avait été consommé et l’agent restait à \code{get(datamatrix_detecte(compresse))}. Une nouvelle entrée DataMatrix a permis de reprendre cette continuation. Après \textit{Run}, le Blackboard contenait 39 unités et une confirmation. Ce déroulement illustre la distinction entre le store courant, le journal et l’état de l’agent.
+
+\IfFileExists{figures/stock-attente.png}{%
+\begin{center}
+\includegraphics[width=.73\linewidth,height=.29\textheight,keepaspectratio]{figures/stock-attente.png}
+\captexte{Capture du moteur natif. La pesée a été consommée et le prochain \code{get} attend le DataMatrix.}
+\end{center}
+}{}
+
+\IfFileExists{figures/stock-termine.png}{%
+\begin{center}
+\includegraphics[width=.73\linewidth,height=.25\textheight,keepaspectratio]{figures/stock-termine.png}
+\captexte{Après l’injection du scan et la reprise. Un terme \code{stock(compresse,39)} et une confirmation.}
+\end{center}
+}{}
+
+\souspartie{Appliquer une règle dans le même store}
+Le test de l’atelier déclare \code{rule consume = +fuel --> -fuel,+ash .}. Avant activation, la règle ne figure pas parmi les règles applicables. Une fois \code{tellr(consume)} exécuté et le carburant présent, le moteur propose une instance. \textit{Apply Selected Rule} retire un \code{fuel} et ajoute un \code{ash}. Après un pas autonome réussi, la façade peut aussi propager les règles activées, dans la limite prévue. Ce test montre une réaction sur le store. Les agents de stock et de température s’appuient, eux, sur les primitives de base et les équations du modèle. La règle de démonstration ne prouve aucune règle de gestion du stock ou de ventilation.
+
+\src{\visref{experiments/workbench-api-tests.mjs}{48-L54}{Exemple et assertions} \enspace\textbar\enspace
+\javafile{anemone/WorkbenchFacade.java}{237-L248}{Application native} \enspace\textbar\enspace
+\sbref{ab_simulators/ab_rule_simulator.scala}{65–177}.}
+\clearpage
+
+\section{Vérification et validation}
+\souspartie{Ce que le vérificateur explore}
+Le support présente les formules de store construites à partir de multiplicités \code{#terme}, les combinaisons booléennes et les opérateurs \code{Next} et \code{Until} \cite[chap.~2, diapo~49, PDF p.~58]{v2}. Le parseur de JLAMP24 accepte aussi \code{Reach} suivi d’une formule de store. Une formule de store seule s’évalue à l’état courant. Dans le moteur livré, \code{Next} recherche un successeur qui satisfait la suite, et \code{P Until Q} recherche un chemin sur lequel $Q$ est atteint avec $P$ vrai aux états précédents. \code{true Until Q} exprime donc la recherche d’un témoin. Une réponse positive n’affirme rien sur les autres suites de pas.
+
+La façade appelle \code{check_lts(15, agent, formule)}. Pour \code{Next} et \code{Until}, la recherche décrémente ce paramètre à chaque transition explorée. \code{Reach} emploie la recherche en largeur et une profondeur interne de 5000. Dans cette recherche en largeur, les clés d’élimination des doublons omettent le store dans l’ensemble visité et comparent l’agent dans la file. Deux configurations avec la même continuation et des stores différents peuvent donc être confondues. Un témoin rejoué avec succès donne une information plus précise sur le modèle contrôlé qu’un résultat négatif pris isolément.
+
+Les primitives multiples, les primitives de processus dynamiques et les primitives de règles ont des branches incomplètes côté Model Checker. La façade refuse ces usages. Elle filtre aussi les primitives qui ouvriraient une fenêtre Java. Les appels de procédure ordinaires peuvent être analysés, avec contrôle du corps. Le rejeu est limité à 1000 primitives et s’applique au store courant, même s’il a changé depuis le contrôle. \textit{Run} et \textit{Run Rules} autorisent 1 à 100 appels par commande. L’éditeur borne aussi l’exécution à 1000 pas par validation et les deux démonstrations natives à 256 pas par cycle. Ces plafonds comptent des appels et ne bornent pas la durée d’un appel natif.
+
+\src{\javafile{anemone/WorkbenchFacade.java}{159-L187}{Contrôle, restauration et rejeu} \enspace\textbar\enspace
+\javafile{anemone/WorkbenchFacade.java}{222-L235}{Contrôle des capacités} \enspace\textbar\enspace
+\sbref{ab_parser/ab_parser.scala}{438–479} \enspace\textbar\enspace
+\sbref{ab_simulators/ab_simulator_mc.scala}{65, 305–422, 493–579, 597–631}.}
+
+\souspartie{Protocole des vérifications SmartStock}
+Nous avons utilisé une instance locale dédiée du bridge avec le JAR fourni. Chaque essai a créé un espace neuf via \code{/api/workbench}, chargé les définitions, déposé une occurrence par terme initial puis soumis le texte exact de l’agent et une formule. Le script a comparé le store de part et d’autre de \textit{Model Check}. Dans les cas positifs, il a rejoué le témoin sur ce même état initial, sans modifier manuellement le store entre les deux commandes. Les durées et limites des capteurs restent en dehors de ce protocole.
+
+\begin{center}
+\begin{tikzpicture}
+ \node[ssnode] (s) at (0,0) {Définitions et store\\initial par essai};
+ \node[ssnode] (m) at (4.55,0) {Agent et formule\\soumis au parseur};
+ \node[ssnode] (e) at (9.1,0) {Recherche native\\store restauré};
+ \node[ssnode] (r) at (13.55,0) {Rejeu du témoin\\lecture du store};
+ \draw[ssarrow] (s)--(m);
+ \draw[ssarrow] (m)--(e);
+ \draw[ssarrow] (e)--node[sslabel,above=5mm]{si disponible}(r);
+\end{tikzpicture}
+\captexte{Le contrôle explore des transitions du modèle. Le rejeu applique le témoin au store initial restauré.}
+\end{center}
+
+Un test logiciel peut confirmer la restauration du store, le transport SSE ou la conformité d’un état final attendu. Une animation illustre l’ordre des opérations retenues par l’exécuteur. L’exploration du Model Checker utilise les transitions du modèle et une formule explicite. Une preuve d’invariant demanderait d’argumenter sur tous les états concernés, y compris les interactions extérieures que l’on choisit de modéliser.
+\clearpage
+
+\souspartie{Retrait, sûreté et état initial}
+\textit{S1. Un retrait complet est accessible.} Avec 40 compresses, une pesée et un scan, la formule suivante est établie. Le témoin exécute les deux \code{get} des observations, le \code{tell} de confirmation, puis \code{get(stock(compresse,40))} et \code{tell(stock(compresse,pred(40)))}. Le rejeu donne une confirmation et \code{stock(compresse,39)}.
+\begin{lstlisting}
+true Until (#stock(compresse,39) = 1 & #retrait_confirme(compresse) = 1)
+\end{lstlisting}
+
+\textit{S2. Une pesée seule ne suffit pas dans l’essai fermé.} Nous retirons le scan du store initial. \code{true Until #retrait_confirme(compresse) = 1} renvoie \textit{Formula not established} sans témoin. La lecture de l’agent explique ce résultat pour cet essai. Après la pesée, l’unique résidu commence par un \code{get} de scan et aucun agent de l’essai fermé ne le produit. Dans la démo ouverte, une commande peut le déposer et relancer ce résidu. Le test négatif ne prétend donc pas démontrer une absence générale de blocage.
+
+\textit{S3. Le marqueur peut précéder la décrémentation.} À partir du même store que S1, la formule suivante est établie en trois primitives. Le rejeu laisse \code{stock(compresse,40)} et le marqueur. Ce témoin réfute l’idée que l’apparition de la confirmation garantit déjà l’application du mouvement.
+\begin{lstlisting}
+true Until (#stock(compresse,40) = 1 & #retrait_confirme(compresse) = 1)
+\end{lstlisting}
+
+\textit{S4. Le stock nul n’est pas protégé par le modèle.} Avec \code{stock(compresse,0)} et les deux observations, la formule ci-dessous est établie. Le rejeu donne une confirmation et le terme littéral \code{stock(compresse,pred(0))}. Le moteur laisse cet argument symbolique faute d’équation. Ce résultat invalide l’invariant proposé « tout retrait se termine avec un stock numérique ». Il précise aussi la limite métier du modèle par rapport à l’inventaire Scala, qui refuse un stock négatif.
+\begin{lstlisting}
+true Until (#stock(compresse,pred(0)) = 1 & #retrait_confirme(compresse) = 1)
+\end{lstlisting}
+
+\souspartie{Ventilation et mesure traitée}
+\textit{T1. À 27,0~°C, une puissance de 75~\% est accessible.} Le store initial contient seulement \code{temperature(t270)}. La formule est établie. Les trois primitives du témoin consomment la mesure, publient \code{temperature_current(t270)} et exécutent le \code{tell} de puissance avec \code{fan(t270)}. Le rejeu donne précisément la mesure traitée et \code{ventilation(75)}.
+\begin{lstlisting}
+true Until (#temperature_current(t270) = 1 & #ventilation(75) = 1)
+\end{lstlisting}
+
+\textit{T2 et T3. Juste sous le seuil de 24~°C.} Avec uniquement \code{temperature(t239)}, \code{true Until #ventilation(50) = 1} renvoie \textit{Formula not established}. Avec le même état initial, \code{true Until #ventilation(25) = 1} est établie. Le témoin redonne le palier 25 après consommation de la mesure. Ces contrôles fixent le comportement au voisinage d’un seuil à partir d’un store sans mémoire. Ils ne couvrent pas les 201 entrées ni les séquences successives de mesures.
+
+Dans ces essais, le nombre de primitives de la trace peut différer du nombre d’appels à \code{run_one}. En particulier, l’exécuteur autonome compte le développement de \code{sum} comme un pas. Le Model Checker développe ce choix lorsqu’il cherche les premières transitions possibles. Ce décompte explique les cinq primitives de S1 contre six pas autonomes réussis pour le même retrait.
+\clearpage
+
+\souspartie{Arbre et preuve du scénario thermique}
+
+Le scénario de l’éditeur commence par déposer une mesure de 27~°C. Il développe ensuite le choix défini par \code{sum q in Temperatures}. Le schéma représente l’arbre de l’agent soumis. Il conserve le choix indexé et regroupe les séquences successives. Les définitions, dont l’équation \code{fan(t270)=75.}, sont chargées à part. La modifier change la valeur du terme publié à l’exécution sans modifier l’arbre de l’agent.
+
+\begin{center}
+\begin{tikzpicture}
+  \node[ssnode] (root) at (0,0) {Séquence};
+  \node[ssnode] (input) at (-3,-1.15) {\code{tell(temperature(t270))}};
+  \node[ssnode] (choice) at (2,-1.15) {Choix indexé $q\in T$};
+  \node[ssnode] (branch) at (2,-2.30) {Séquence pour chaque $q$};
+  \node[ssnode] (get) at (-4.65,-3.65) {\code{get}\\\code{temperature(q)}};
+  \node[ssnode] (current) at (0,-3.65) {\code{tell}\\\code{temperature_current(q)}};
+  \node[ssnode] (fan) at (4.8,-3.65) {\code{tell}\\\code{ventilation(fan(q))}};
+  \draw[ssarrow] (root) -- (input);
+  \draw[ssarrow] (root) -- (choice);
+  \draw[ssarrow] (choice) -- (branch);
+  \draw[ssarrow] (branch) -- (get);
+  \draw[ssarrow] (branch) -- (current);
+  \draw[ssarrow] (branch) -- (fan);
+\end{tikzpicture}
+\end{center}
+
+\paragraph{Hypothèses.}
+On exécute ce seul agent dans un Blackboard initialement vide, avec les définitions thermiques chargées et sans apport extérieur. Soit $T$ l’ensemble des températures du scénario, $t=\texttt{t270}$ et $F(t)$ la consigne donnée par l’équation. On abrège les termes suivants.
+\[
+  x_q=\mathrm{temperature}(q),\qquad
+  y_q=\mathrm{temperature\_current}(q),\qquad
+  z_q=\mathrm{ventilation}(F(q)).
+\]
+
+\paragraph{Postcondition la plus forte.}
+L’injection initiale laisse le multiensemble $[x_t]$. Chaque branche commence par consommer sa propre mesure. Seule la branche $q=t$ peut donc avancer. Elle consomme $x_t$, puis ajoute $y_t$ et $z_t$. Les multiensembles successifs, en omettant le développement du choix qui laisse le store intact, sont
+\[
+  \varnothing \longrightarrow [x_t]\longrightarrow\varnothing
+    \longrightarrow[y_t]\longrightarrow[y_t,z_t].
+\]
+L’agent atteint $E$. En notant $A$ l’agent complet, on obtient
+\[
+  \operatorname{sp}(A,\sigma=\varnothing)
+    \equiv (\sigma'=[y_t,z_t]),
+\]
+où $\sigma'$ désigne le Blackboard final. Les deux termes y ont chacun une occurrence et la mesure d’entrée a été consommée.
+
+\paragraph{Plus faible précondition et terminaison.}
+Pour une continuation de postcondition $R$, une publication vérifie $\operatorname{wp}(\mathrm{tell}(u),R)(\sigma)=R(\sigma\uplus[u])$. La consommation exige en plus la présence du terme,
+\[
+  \operatorname{wp}(\mathrm{get}(u),R)(\sigma)
+    \equiv \#_{\sigma}(u)>0 \;\land\; R(\sigma\ominus[u]).
+\]
+Prenons $Q(\sigma')\equiv(\sigma'=[y_t,z_t])$. En remontant les deux publications de la branche $t$, le Blackboard doit être vide juste après la consommation. Avant celle-ci, la présence de $x_t$ et l’absence de tout autre terme reviennent à $\sigma=[x_t]$. L’injection initiale établit exactement cette condition à partir du store vide. Les autres branches restent bloquées à leur première commande et la branche $t$ a trois primitives, toutes exécutables dans cet ordre. Il n’y a ni boucle ni autre agent dans ce scénario. Toute exécution maximale du modèle sous ces hypothèses termine donc avec $Q$.
+
+Avec les définitions livrées, $F(t)=75$. En remplaçant l’équation par \code{fan(t270)=60.}, le même raisonnement donne $F(t)=60$. Le raisonnement vaut aussi pour chaque mesure isolée de $T$ si on adapte l’injection initiale. La table livrée associe une consigne à chaque valeur de $T$. Pour le retrait, les hypothèses sont différentes. Une pesée isolée peut laisser l’agent en attente du scan, et l’essai sur le stock nul montre que le modèle peut produire un terme de stock symbolique.
+
+\souspartie{Un résultat négatif du Model Checker}
+L’exemple \code{tell(a) + tell(b)} dans un store vide sert à isoler la limite de \code{Reach}. La formule \code{Reach #b > 0} renvoie \textit{Formula not established}, alors que \code{true Until #b > 0} renvoie \textit{Formula established} et le témoin \code{tell(b)}. Le rejeu dépose \code{b}. Les deux branches aboutissent au même agent terminé. La recherche \code{Reach} peut écarter la seconde configuration à cause de cette continuation identique, alors même que la branche retenue contient \code{a} et la seconde \code{b}. Cette observation justifie l’usage de \code{Until} pour les essais précédents et interdit d’interpréter un résultat \code{Reach} négatif comme une preuve d’inaccessibilité.
+
+\IfFileExists{figures/verificateur.png}{%
+\begin{center}
+\includegraphics[width=.83\linewidth,height=.36\textheight,keepaspectratio]{figures/verificateur.png}
+\captexte{Contrôle positif de l’atelier sur un témoin élémentaire. Le store est encore vide avant le rejeu.}
+\end{center}
+}{}
+
+\souspartie{Tests du dépôt}
+Les tests de l’atelier couvrent le filtrage, les multiplicités, la reprise d’un agent interactif, les définitions, les règles, les formules et l’isolation des espaces. D’autres suites concernent la validation et l’exécution de scénarios, les API natives, les diagnostics et la vue Scala.js. Les trois scripts hors ligne contrôlent les sources Demo et la documentation. L’exécution identifie un écart de portabilité dans le contrôle documentaire. Les deux empreintes historiques attendues sont celles des fichiers en CRLF, alors que les fichiers fournis utilisent LF. Dix suites sur onze se terminent avec succès. Le contrôle des fichiers bruts échoue à la première assertion. La conversion calculée en mémoire, sans modifier les fichiers, retrouve les deux empreintes attendues. Les résultats par suite et leurs conditions sont donnés dans le document complémentaire.
+
+Les assertions de l’API native relient des commandes à des valeurs lues dans le vrai store. Elles ne couvrent pas l’armoire et ne transforment pas les vérifications bornées en preuves globales. La sûreté du stock numérique est réfutée pour S4. La progression sous une hypothèse d’arrivée des deux événements reste à établir pour un modèle avec plusieurs opérations concurrentes et des délais. L’unicité du terme de stock doit également être formulée en distinguant les états intermédiaires des états de fin de cycle.
+
+\src{\visref{experiments/run-tests.mjs}{1-L10}{Ordre des suites} \enspace\textbar\enspace
+\visref{experiments/workbench-api-tests.mjs}{39-L59}{Vérifications natives et isolation} \enspace\textbar\enspace
+\visref{experiments/documentation-tests.mjs}{1-L8}{Contrôle des empreintes}.}
+\clearpage
+\section{Comparaison entre Akka Typed et Bach/Anemone}
+\souspartie{Le service SmartStock sur la branche develop}
+\code{ServiceMain.run} démarre \code{InventoryActor} avec un dispatcher de stockage, puis transmet sa référence à \code{ApiServer} et à \code{StockInputs}. \code{ApiServer} instancie aussi \code{AnalysisActor}. Celui-ci reçoit \code{Calculate} avec un instantané de l’inventaire et les paramètres du calcul. Le pont \code{HardwareMqtt} n’est démarré que si son URL est configurée. Il relaie les enveloppes v1 à l’API locale et transmet les observations de l’ancien format à l’inventaire. \code{Main.demo} assemble séparément \code{EventRouter} avec des destinations simulées. \code{BatchActor}, \code{TemperatureActor}, \code{HumidityActor} et \code{InfraredActor} sont des acteurs spécialisés hors du câblage de \code{ServiceMain} et de \code{Main.demo}.
+
+\src{\akkaref{inventory/InventoryActor.scala}{122-L128}{\code{inventory/InventoryActor.scala}, l.~122–128}.}
+\begin{lstlisting}
+sealed trait Command
+final case class Execute(
+    operation: InventoryOperation,
+    eventId: String,
+    replyTo: ActorRef[Either[DomainError, Inventory]]
+) extends Command
+final case class Get(replyTo: ActorRef[Inventory]) extends Command
+\end{lstlisting}
+
+Les références de réponse font partie du protocole typé. L’acteur traite une commande à la fois et transmet l’état accepté au comportement suivant \code{active(next)} après sauvegarde. Un refus métier renvoie \code{Left(error)}. Une erreur de stockage renvoie \code{storage_unavailable} et le comportement garde l’état courant. Le journal de transactions du stockage JSON sert à reprendre une écriture interrompue. Le \code{ask} d’Akka est une requête adressée produisant une \code{Future}. Son issue peut être une réponse métier ou l’échec de l’attente. En Bach, \code{ask} teste la présence d’un terme et ne retire rien.
+
+\souspartie{Même problème, deux circuits d’information}
+Les deux schémas reprennent les mêmes conventions. Les boîtes en pointillé indiquent l’état de référence du scénario. Une flèche pleine représente une entrée, une commande ou une écriture. Une flèche en pointillé représente une lecture ou une réponse. Le circuit Akka montre les opérations qui conduisent à un changement d’inventaire.
+\begin{center}
+\begin{tikzpicture}
+ \node[ssnode,minimum width=30mm] (in) at (0,0) {Scan, poids\\ou température};
+ \node[ssnode,minimum width=31mm] (api) at (4.4,0) {\code{ApiServer}\\\code{StockInputs} pour le stock};
+ \node[ssnode,minimum width=34mm] (act) at (9.0,0) {\code{InventoryActor}\\traitement par message};
+ \node[ssstate,minimum width=29mm] (st) at (13.7,0) {Inventaire\\et stockage JSON};
+ \node[ssnode] (read) at (9.0,-1.7) {API de lecture\\et \code{AnalysisActor}};
+ \draw[ssarrow] (in)--node[sslabel,above=5mm]{observation}(api);
+ \draw[ssarrow] (api)--node[sslabel,above=5mm]{\code{Execute}}(act);
+ \draw[ssarrow] (act)--node[sslabel,above=5mm]{écriture}(st);
+ \draw[ssread] (act)--node[sslabel,right]{instantané}(read);
+ \draw[ssread] (act.south west) to[bend left=22] node[sslabel,below]{\code{replyTo}} (api.south east);
+\end{tikzpicture}
+\captexte{Coordination par messages dans le service Scala. Le protocole \code{Execute} couvre le retrait et l’enregistrement d’une mesure.}
+\end{center}
+\src{\akkaref{ServiceMain.scala}{109-L179}{Câblage du service} \enspace\textbar\enspace
+\akkaref{api/ApiServer.scala}{33-L57}{Analyse et échanges typés} \enspace\textbar\enspace
+\akkaref{inventory/JsonDirectoryStore.scala}{122-L145}{Reprise} \enspace\textbar\enspace
+\akkaref{Main.scala}{19-L44}{Démonstration distincte}.}
+\clearpage
+
+\begin{center}
+\begin{tikzpicture}
+ \node[ssnode,minimum width=30mm] (in) at (0,0) {Scan, poids\\ou température};
+ \node[ssnode,minimum width=31mm] (api) at (4.4,0) {Session JVM\\injection de termes};
+ \node[ssstate,minimum width=34mm] (st) at (9.0,0) {Blackboard\\multiensemble};
+ \node[ssnode,minimum width=29mm] (act) at (13.7,0) {Agent Bach\\exécuté par Anemone};
+ \node[ssnode] (read) at (9.0,-1.7) {Bridge et interface\\lecture du store};
+ \draw[ssarrow] (in)--node[sslabel,above=5mm]{observation}(api);
+ \draw[ssarrow] (api)--node[sslabel,above=5mm]{\code{tell}}(st);
+ \draw[ssread] (st)--node[sslabel,above=5mm]{disponibilité}(act);
+ \draw[ssarrow] (act.south west) to[bend left=22] node[sslabel,below]{\code{get} / \code{tell}} (st.south east);
+ \draw[ssread] (st)--node[sslabel,right]{instantané}(read);
+\end{tikzpicture}
+\captexte{Coordination par le store dans les démonstrations natives. Les producteurs de termes ignorent l’identité de l’agent qui pourra les utiliser.}
+\end{center}
+
+\souspartie{Cas A. Rapprocher un scan et une pesée}
+Dans le service Akka, \code{StockInputs.submit} chaîne les traitements sur une \code{Future} et mémorise les observations via l’acteur. Le corrélateur rapproche des enregistrements de même source, même opération et même lot dans une fenêtre configurée. Lorsque la paire est complète, il vérifie la masse unitaire, arrondit le nombre d’unités et détermine le signe du mouvement. Le service peut signaler une absence de lot, un poids incohérent ou un conflit. Une première observation peut recevoir HTTP~200 alors que la confirmation reste en attente. L’API d’opération permet de suivre le résultat. \code{ConfirmSensorStock} passe par \code{InventoryActor}, qui recontrôle l’état courant, notamment la quantité attendue, et persiste l’ajustement accepté.
+
+Dans le modèle Anemone, les deux expressions \code{get} rendent l’attente directement lisible. Le scan peut être publié avant le poids, mais l’agent consomme le poids en premier. La démo ne rapproche ni des dates ni des identifiants. Si l’on injecte le poids de l’opération A puis le scan de l’opération B, leurs termes ont la même forme que ceux d’une paire valide. Seule une extension du modèle permettrait d’exprimer cette différence. Un retrait à partir de zéro illustre l’autre écart. Scala peut produire un refus \code{stock_conflict}, là où le modèle actuel publie un terme symbolique. Réciproquement, Anemone rend observable un état transitoire entre retrait de l’ancien terme et ajout du nouveau. Dans le service, la lecture par \code{Get} passe par la même boîte aux lettres et obtient un état d’inventaire complet.
+
+\src{\akkaref{events/Correlator.scala}{35-L103}{Appariement et tolérance} \enspace\textbar\enspace
+\akkaref{events/StockInputs.scala}{82-L188}{Enregistrement et confirmation} \enspace\textbar\enspace
+\akkaref{api/ApiServer.scala}{123-L136}{Consultation} \enspace\textbar\enspace
+\akkaref{inventory/Inventory.scala}{455-L484}{Conflit de stock et mouvement}.}
+
+\souspartie{Cas B. Décider d’une ventilation}
+Dans Scala, \code{InventoryRules} traite \code{RecordReading}. Pour une température, il récupère la dernière puissance \code{fan.changed} et appelle \code{ThermalPolicy.next}. La température et la consigne calculée sont enregistrées dans le même nouvel inventaire. La politique ajoute une hystérésis de 0,5~°C à la descente. Après une consigne de 50~\%, une mesure de 23,9~°C conserve 50~\%. Le service dispose en outre de règles d’alerte pour les mesures hors seuil. L’écriture d’une consigne dans l’inventaire établit la décision logicielle. La commande effective d’un ventilateur physique dépasse ce que ce chemin prouve.
+
+Le modèle Anemone associe une puissance à chaque température du domaine discret. À 23,9~°C, il produit 25~\% même si une exécution précédente a donné 50~\%. Le bridge efface les anciens termes avant une nouvelle mesure. Dans cette version, une seule simulation sur la mesure courante suffit à examiner le palier. Pour comparer une descente de température complète, il faudrait conserver un terme de puissance précédente et en modéliser la mise à jour.
+
+\src{\akkaref{inventory/Inventory.scala}{511-L555}{Mesures et consigne persistée} \enspace\textbar\enspace
+\akkaref{engine/ThermalPolicy.scala}{4-L18}{Paliers et hystérésis} \enspace\textbar\enspace
+\akkaref{inventory/Inventory.scala}{603-L623}{Règles d’alerte} \enspace\textbar\enspace
+\javafile{anemone/TemperatureEngineSession.java}{68-L89}{Cycle thermique Anemone}.}
+\clearpage
+
+\souspartie{Synthèse comparative}
+\begingroup\small\setlength{\tabcolsep}{5pt}
+\noindent\begin{tabularx}{\linewidth}{@{}p{.18\linewidth}YY@{}}
+\toprule \textbf{Critère} & \textbf{Akka Typed dans SmartStock} & \textbf{Bach/Anemone dans le visualiseur} \\ \midrule
+Coordination & Comportements et commandes adressées. La boîte aux lettres de l’inventaire fixe l’ordre de traitement des écritures. & Les agents avancent selon la présence ou l’absence de termes et la composition des agents. \\
+Communication & Messages asynchrones. Le protocole peut porter une référence de réponse. & Dépôt, consultation et consommation d’occurrences dans un espace partagé. \\
+Adressage & \code{ActorRef[Command]} du destinataire et, selon la commande, \code{replyTo}. & Le producteur nomme un terme. L’UUID Web désigne un espace du bridge. \\
+État & Inventaire privé du comportement. Dernier état accepté sauvegardé par le store JSON. & Multiensemble de termes observables. Les contextes du visualiseur sont en mémoire. \\
+Couplage spatial & L’émetteur doit disposer d’une référence logique de destinataire. & Les agents dépendent d’un même espace logique et des termes convenus. \\
+Couplage temporel & L’envoi asynchrone découple les pas. Une réponse peut être attendue sous délai et la réception dépend du cycle de vie du service. & Un terme peut survivre au producteur. Une consommation par un autre agent peut empêcher la reprise. \\
+Synchronisation & \code{Future}, réponses typées et confirmations métier. Le corrélateur connaît une fenêtre temporelle. & Disponibilité d’un \code{get}, \code{ask} ou \code{nask}. Les modèles actifs expriment l’ordre et la présence. \\
+Concurrence & Requêtes et arrivées indépendantes. Écritures sérialisées à l’inventaire, contrôle du stock attendu. & Entrelacements via \code{||} et compétition pour une occurrence. La démo active un agent de retrait par cycle. \\
+Non-déterminisme & L’arrivée de requêtes concurrentes peut modifier l’ordre traité. Le comportement décide pour chaque commande reçue. & Plusieurs premiers pas ou branches peuvent être disponibles. L’interactif montre des choix, l’autonome en retient un. \\
+Blocages & Attente de l’autre observation, délai d’\code{ask} ou attente de persistance. États consultables par l’API. & Un résidu sans pas reste visible. Une nouvelle occurrence peut rendre sa primitive exécutable. \\
+Erreurs & Erreurs métier typées, statuts HTTP et refus d’écriture. & Erreurs du parseur, d’exécution ou d’adaptation affichées au champ concerné. Un pas impossible laisse un résidu. \\
+Observabilité & Instantanés, mouvements, reçus d’opération et historiques. & Multiplicités, AST restant, choix, journal SSE et témoins natifs. \\
+Vérification & Tests du service et invariants exprimés dans les règles Scala. & Formules de store et recherche bornée de traces dans le modèle choisi. \\
+Extensibilité & Ajout de commandes, comportements ou calculs avec leurs protocoles et règles de persistance. & Ajout de termes, procédures et règles. La convention de nommage et les capacités du moteur bornent l’intégration. \\
+Pertinence & Service d’inventaire avec contrôle des lots, persistance et gestion des observations. & Analyse des dépendances entre événements et inspection d’états intermédiaires. \\
+\bottomrule
+\end{tabularx}\par\endgroup
+
+L’adressage par référence et la coordination par termes relèvent des modèles. Le choix du stockage JSON, l’absence d’hystérésis dans le visualiseur ou la limite du Model Checker relèvent des implémentations étudiées. L’expérience porte sur leurs états et leurs garanties. Une comparaison de débit demanderait un protocole et un périmètre communs.
+\clearpage
+
+\section{Discussion et limites}
+\souspartie{Faire coïncider une confirmation et un changement de stock}
+Les essais S3 et S4 indiquent deux corrections possibles. Un choix limité aux quantités positives empêcherait la branche à zéro. Déplacer le succès après la publication de la nouvelle quantité éviterait une confirmation prématurée. Le store resterait transitoirement sans terme de stock si le remplacement conserve deux primitives. Pour traiter deux retraits concurrents, un identifiant par opération permettrait d’exiger que les deux observations consommées portent le même identifiant. Ces corrections restent à modéliser et à vérifier.
+
+\souspartie{Séparer les limites du modèle de celles de l’outil}
+Les temporisations utilisées par les démos règlent le rythme de l’affichage. La fenêtre de corrélation employée par le service Scala appartient au comportement métier. Elle n’est pas représentée par une horloge dans les agents fournis. Le chapitre~3 propose plusieurs familles de primitives temporelles. Le chapitre~5 montre les formules \textit{bsL} et \textit{la-bsL} dans Timed B2Scala, où le temps et la logique interviennent dans l’exécution du modèle \cite[chap.~3, diapos~86–102, PDF p.~101–117 et chap.~5, diapos~213–222, PDF p.~228–237]{v2}. Un prolongement consisterait à modéliser l’expiration d’une paire scan/poids et à vérifier qu’aucune confirmation n’en résulte après la fenêtre. La comparaison de \code{Reach} et \code{Until}, elle, met en évidence une limite de l’exploration native qui existe même sans temps ni capteurs.
+
+La régulation thermique gagnerait à être vérifiée sur des suites de mesures qui conservent la puissance précédente. Une validation physique demanderait de confronter le terme \code{ventilation} à la consigne de l’actionneur et à l’évolution mesurée de la température.
+
+\section{Conclusion}
+Pour le retrait, le changement de représentant de l’état rend une différence concrète accessible. Dans le service, l’acteur accepte un mouvement et adopte un nouvel inventaire après l’écriture. Dans le modèle Bach, la confirmation et la mise à jour du stock sont des transitions séparées que nous pouvons arrêter, inspecter et soumettre à une formule. Le témoin à stock nul indique la prochaine propriété à vérifier. Toute confirmation devrait être liée à une opération déterminée et à un décrément valide, y compris si plusieurs retraits partagent le même environnement.
+
+\begingroup\footnotesize
+\begin{thebibliography}{9}
+\setlength{\itemsep}{.12em}
+\setlength{\parsep}{0pt}
+\bibitem{ue}
+Université de Namur. \textit{INFOM451, Conception d’applications réactives}, fiche 2026–2027.
+\url{https://www.unamur.be/fr/conception-dapplications-reactives-13}.
+\bibitem{v1}
+J.-M. Jacquet. \textit{Part II, On Coordination Languages and Models}. Université de Namur.
+Support \code{slides-std-2026-2027-v1.pdf}.
+\bibitem{v2}
+J.-M. Jacquet. \textit{Part II, On Coordination Languages and Models}. Université de Namur.
+Support \code{slides-std-26-27-v2.pdf}.
+\bibitem{bacht}
+J.-M. Jacquet et D. Darquennes. \textit{The BachT Coordination Language and its Implementation in Scala}. UNamur, 2016.
+\bibitem{exercices}
+J.-M. Jacquet. Exercices Anemone et solutions Ping Pong et Round About, ressources WebCampus.
+Fichiers \code{pingpong.mbach}, \code{round_about_ressources.mbach} et \code{round_about_mcars.mbach}.
+\bibitem{native}
+J.-M. Jacquet et CoordiNam Lab. Anemone JLAMP24. Sources fournies dans \code{anemone_jlamp24.zip} sous \code{Anemone-JLAMP24/src/main/scala/}.
+\url{https://github.com/UNamurCSFaculty/anemone}.
+\bibitem{vis}
+Équipe SmartStock. \textit{SmartStock-Anemone}. Révision
+\href{https://github.com/ebarrach/SmartStock-Anemone/tree/2281aa53e3928f5a089981ca16f77c6d0d330c1d}{\code{2281aa53e392}}.
+\bibitem{akka}
+Équipe SmartStock. \textit{SmartStock}. Branche \code{develop}, révision
+\href{https://github.com/ebarrach/SmartStock/tree/9c542d78df584bc6306a684c2711d1df090a1405}{\code{9c542d78df58}}.
+\bibitem{scala}
+Équipe SmartStock. \textit{SmartStock — Scala and Reactive Programming}. Rapport de projet, UNamur, 2026–2027.
+\end{thebibliography}
+\endgroup
+\end{document}
