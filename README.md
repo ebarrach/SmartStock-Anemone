@@ -4,7 +4,7 @@
 
 SmartStock-Anemone est un atelier pour explorer deux comportements de [SmartStock](https://github.com/ebarrach/SmartStock), une armoire de consommables médicaux. Comment rapprocher une pesée et un scan lors d’un retrait ? Comment une mesure de température devient-elle une consigne de ventilation ? L’atelier exécute les modèles Bach avec Anemone JLAMP24 et affiche le contenu du Blackboard après chaque pas.
 
-[Démarrage](#démarrage-sous-windows) · [Scénarios](#deux-scénarios-à-essayer) · [Appels au moteur](code/anemone-visualizer/JLAMP24_TOOLS.md) · [Rapport Anemone (LaTeX)](SmartStock_RapportAnemone.tex) · [Tests](#tests) · [Contribuer](CONTRIBUTING.md) · [Licence](LICENSE)
+[Démarrage](#démarrage-sous-windows) · [Scénarios](#deux-scénarios-à-essayer) · [Appels au moteur](code/anemone-visualizer/JLAMP24_TOOLS.md) · [Tests](#tests) · [Contribuer](CONTRIBUTING.md) · [Licence](LICENSE)
 
 ## Ce que contient l’atelier
 
