@@ -1,6 +1,6 @@
 # SmartStock-Anemone
 
-[![Qodana sur main](https://github.com/ebarrach/SmartStock-Anemone/actions/workflows/qodana_code_quality.yml/badge.svg?branch=main)](https://github.com/ebarrach/SmartStock-Anemone/actions/workflows/qodana_code_quality.yml)
+[![Qodana sur main](https://github.com/ebarrach/SmartStock-Anemone/actions/workflows/qodana_code_quality.yml/badge.svg)](https://github.com/ebarrach/SmartStock-Anemone/actions/workflows/qodana_code_quality.yml)
 
 SmartStock-Anemone est un atelier pour explorer deux comportements de [SmartStock](https://github.com/ebarrach/SmartStock), une armoire de consommables médicaux. Comment rapprocher une pesée et un scan lors d’un retrait ? Comment une mesure de température devient-elle une consigne de ventilation ? L’atelier exécute les modèles Bach avec Anemone JLAMP24 et affiche le contenu du Blackboard après chaque pas.
 
