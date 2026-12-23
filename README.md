@@ -1,87 +1,88 @@
-# Anémone Visualizer
+# SmartStock-Anemone
 
-Application locale dédiée à la visualisation du vrai moteur **Anémone JLAMP24**.
-Frontend Scala.js/Laminar, bridge JVM HTTP/SSE, espaces de scénarios isolés,
-Blackboard interactif et cinq outils : agents interactif/autonome, définitions,
-Model Checker et Rule Checker. Les démos stock et température illustrent le moteur.
+[![Qodana sur main](https://github.com/ebarrach/SmartStock-Anemone/actions/workflows/qodana_code_quality.yml/badge.svg?branch=main)](https://github.com/ebarrach/SmartStock-Anemone/actions/workflows/qodana_code_quality.yml)
 
-## Dépendance Anémone
+SmartStock-Anemone est un atelier pour explorer deux comportements de [SmartStock](https://github.com/ebarrach/SmartStock), une armoire de consommables médicaux. Comment rapprocher une pesée et un scan lors d’un retrait ? Comment une mesure de température devient-elle une consigne de ventilation ? L’atelier exécute les modèles Bach avec Anemone JLAMP24 et affiche le contenu du Blackboard après chaque pas.
 
-Après un clone, fournir soi-même le vrai JAR obtenu auprès de son ayant droit :
+[Démarrage](#démarrage-sous-windows) · [Scénarios](#deux-scénarios-à-essayer) · [Appels au moteur](code/anemone-visualizer/JLAMP24_TOOLS.md) · [Tests](#tests) · [Contribuer](CONTRIBUTING.md) · [Licence](LICENSE)
 
-```text
-code/Anémone/root-assembly-0.1.0-SNAPSHOT.jar
-```
+## Ce que contient l’atelier
 
-Le JAR est **local et ignoré par Git** : ses droits de redistribution ne sont pas
-établis. Aucun téléchargement ni moteur de remplacement n’est fourni. Le lanceur
-le trouve relativement à son propre dossier, quel que soit le dossier courant.
-`ANEMONE_JAR` ou `-AnemoneJar` permettent une surcharge explicite facultative.
-Le Diagnostic moteur affiche le **CodeSource réellement chargé**, distinct de
-la configuration. La configuration locale du carnet n’est pas nécessaire.
+| Vue | Ce qu’on peut y faire |
+| --- | --- |
+| Démonstrations | Injecter une pesée, un scan ou une mesure dans les scénarios préparés et suivre l’exécution. |
+| Création de scénarios | Modifier les définitions et l’agent, les valider et lancer un pas ou une séquence bornée. |
+| Blackboard interactif | Déposer ou retirer des termes, filtrer l’affichage et ouvrir les outils dans le même espace de travail. |
 
-## Démarrage PowerShell
+Le Blackboard interactif donne accès aux agents interactif et autonome, aux définitions, au Model Checker et au Rule Checker. Les outils d’un espace partagent son Blackboard. L’éditeur de scénarios, les autres espaces et les démonstrations ont leurs propres contextes. Les brouillons de l’atelier restent disponibles pendant la navigation de la page, jusqu’à son rechargement.
 
-Prérequis : `java` et `javac` du JDK 8 dans le PATH, sbt et un navigateur moderne.
-Node/npm servent aux tests ; aucune dépendance npm n’est nécessaire pour servir
-l’interface. La compilation Scala.js sur JDK 8 fonctionne avec un avertissement
-de dépréciation de cette version de Java.
+## Démarrage sous Windows
+
+Il faut un JDK 8 (`java` et `javac` dans le `PATH`), sbt, PowerShell et un navigateur récent. La compilation Scala.js sous JDK 8 émet un avertissement de dépréciation. Node.js et npm servent aux tests.
+
+Le lanceur cherche JLAMP24 dans [`code/Anémone/`](code/Anémone/README.md), au chemin `code/Anémone/root-assembly-0.1.0-SNAPSHOT.jar`. On peut indiquer une autre copie avec `-AnemoneJar` ou la variable `ANEMONE_JAR`. Le panneau **Diagnostic moteur** affiche le `CodeSource` des classes réellement chargées.
+
+Les commandes suivantes partent de la racine du dépôt.
 
 ```powershell
-Set-Location 'D:\Projects\Java\SmartStock-Anemone\code\anemone-visualizer'
+Set-Location code/anemone-visualizer
 sbt fastLinkJS
-# Pour vérifier le chemin par défaut, sans surcharge héritée du terminal :
-$env:ANEMONE_JAR=''
 powershell -NoProfile -ExecutionPolicy Bypass -File .\bridge\start.ps1 -Port 8095
 ```
 
-Ouvrir **http://127.0.0.1:8095/**. Choisir un port libre ; ne pas arrêter les autres
-instances. Arrêt de cette instance : Ctrl+C ou son bouton Quitter.
-Le bridge et ses modèles sont maintenant dans ce module ; aucun chemin externe
-vers un ancien projet n’est utilisé. Les classes générées sont séparées par port.
-Les scripts PowerShell contenant l’accent sont enregistrés en UTF-8 avec BOM pour
-Windows PowerShell 5.1 ; chemins et arguments contenant des espaces sont transmis
-comme des arguments distincts.
+Ouvrir <http://127.0.0.1:8095/>. Pour lancer une autre instance, choisir un port libre. `Ctrl+C` ou le bouton **Quitter** arrête l’instance concernée. Le lanceur place les classes Java compilées dans un dossier propre au port.
 
-## Tests avec le vrai moteur
+## Deux scénarios à essayer
 
-Lancer une **instance de test séparée** sur 8096, même commande avec `-Port 8096`.
-Dans un autre terminal :
+### Retirer une boîte de compresses
 
-```powershell
-Set-Location 'D:\Projects\Java\SmartStock-Anemone\code\anemone-visualizer'
-npm.cmd ci --ignore-scripts
-$env:SMARTSTOCK_URL='http://127.0.0.1:8096'
-npm.cmd run test:all
-```
+Dans la démo **Stock**, déclencher la pesée, puis avancer jusqu’à l’attente du scan. Ajouter le DataMatrix et reprendre l’exécution. En partant de 40 unités, le modèle de cette démo aboutit à `stock(compresse,39)` et à `retrait_confirme(compresse)`. Le Blackboard permet de regarder à quel pas la confirmation apparaît.
 
-La suite conserve onze scripts : quatre suites Scala.js/scénarios/Blackboard et
-sept contrôles historiques. **Le dernier contrat UI ferme uniquement l’instance
-ciblée par SMARTSTOCK_URL.** Les tests de moteur, de trace et de règles utilisent
-le vrai JAR. Les tests des sources Demo simulées sont séparés et explicitement nommés.
-Les anciens contrôleurs JS ne sont conservés que dans `experiments/fixtures/legacy-web/`.
+### Changer la consigne à 27 °C
 
-Sans serveur ni JAR : `npm.cmd run test:offline` vérifie les sources Demo, les
-modèles/documentation et les chemins ; cela ne prouve pas le fonctionnement du moteur.
+Dans **Création de scénarios**, charger **Régulation thermique**, valider et exécuter. Avec les définitions fournies, l’agent dépose une mesure à 27 °C et la séquence produit `ventilation(75)`. Dans le champ **Définitions**, remplacer `fan(t270)=75.` par `fan(t270)=60.`. Conserver le même agent, valider de nouveau et relancer. Le Blackboard doit alors contenir `ventilation(60)`.
+
+Ces deux manipulations portent sur les modèles Bach de l’atelier. Elles documentent le retrait simulé et la consigne calculée dans le Blackboard.
 
 ## Architecture
 
-```text
-Scala.js/Laminar → WorkbenchClient typé → HTTP/SSE → WorkbenchFacade JVM → JLAMP24
-Démo stock/température → sessions moteur JVM distinctes → même vrai JAR
+```mermaid
+flowchart TD
+    UI["Interface Scala.js et Laminar"] -->|"HTTP"| Bridge["Bridge JVM"]
+    Bridge --> Editor["Éditeur de scénarios"]
+    Bridge --> Workshop["Blackboard interactif"]
+    Bridge --> Demos["Démonstrations"]
+    Editor --> Engine["Anemone JLAMP24"]
+    Workshop --> Engine
+    Demos --> Engine
+    Bridge -.->|"Instantanés SSE des vues concernées"| UI
 ```
 
-Les entrées, la navigation et l’affichage sont côté navigateur. Le bridge adapte
-les erreurs et les états ; grammaire, exécution, filtrage et vérificateurs restent
-dans JLAMP24. Les cinq outils d’un espace partagent son Blackboard ; les autres
-espaces et les démos restent isolés. Les brouillons survivent à la navigation,
-pas au rechargement de la page ou au redémarrage du serveur.
+Dans l’éditeur, le bridge charge les définitions analysées par `parse_prgm` et construit l’arbre de l’agent avec `parse_agent`. Il enregistre le contexte quand les analyses réussissent. À l’exécution, `ABSimulExec.run_one()` avance sur cet arbre. L’interface reçoit ensuite le Blackboard et l’agent restant. Le Workbench utilise son propre client typé et sa propre façade. Le détail des routes et des appels est dans le [guide des outils JLAMP24](code/anemone-visualizer/JLAMP24_TOOLS.md).
 
-[Outils et appels JLAMP24](code/anemone-visualizer/JLAMP24_TOOLS.md) ·
-[Attribution native](code/anemone-visualizer/JLAMP24_NOTICE.md) ·
-[Arborescence](structure.txt).
-Pour actualiser cette dernière : `node code/anemone-visualizer/experiments/update-structure.mjs`.
+| Emplacement | Contenu |
+| --- | --- |
+| [`src/main/scala/smartstock/`](code/anemone-visualizer/src/main/scala/smartstock/) | Navigation, vues Laminar et client du Workbench. |
+| [`bridge/`](code/anemone-visualizer/bridge/) | Lancement, serveur local, sessions et façades JVM. |
+| [`anemone-scenarios/`](code/anemone-visualizer/anemone-scenarios/) | Agents et définitions Bach pour le stock et la température. |
+| [`experiments/`](code/anemone-visualizer/experiments/) | Tests, sources Demo et fixtures des contrôleurs historiques. |
+| [`structure.txt`](structure.txt) | Arborescence détaillée du dépôt. |
 
-Les primitives qui ouvrent des fenêtres Java et les stubs du vérificateur natif
-sont refusés explicitement. Run est borné en appels, pas en durée interne d’un
-appel natif. Aucun résultat simulé ne remplace le mode moteur réel.
+## Tests
+
+Lancer une instance dédiée sur `8096` avec la commande de démarrage et le port correspondant. Exécuter les commandes de test dans un autre terminal, depuis la racine du dépôt.
+
+```powershell
+Set-Location code/anemone-visualizer
+npm.cmd ci --ignore-scripts
+$env:SMARTSTOCK_URL = 'http://127.0.0.1:8096'
+npm.cmd run test:all
+```
+
+Le dernier test de la suite demande l’arrêt de l’instance désignée par `SMARTSTOCK_URL`. Pour les vérifications sans serveur ni JVM Anemone, utiliser `npm.cmd run test:offline`. Cette commande couvre les sources Demo, les fichiers de référence et les chemins du dépôt. Les suites qui contrôlent les traces, les règles et l’exécution native se servent du JAR JLAMP24.
+
+Le [workflow Qodana](https://github.com/ebarrach/SmartStock-Anemone/actions/workflows/qodana_code_quality.yml) porte sur l’analyse statique. Le badge renvoie à GitHub Actions, où le workflow est actuellement désactivé. Les tests de l’atelier se lancent avec les commandes ci-dessus.
+
+## Contribution et droits
+
+Les règles de contribution sont dans [CONTRIBUTING.md](CONTRIBUTING.md). Le fichier [LICENSE](LICENSE) reprend celui du projet SmartStock. Le moteur JLAMP24 et les ressources tierces conservent leurs mentions propres. Voir la [notice JLAMP24](code/anemone-visualizer/JLAMP24_NOTICE.md) et le [dossier du moteur](code/Anémone/README.md).
